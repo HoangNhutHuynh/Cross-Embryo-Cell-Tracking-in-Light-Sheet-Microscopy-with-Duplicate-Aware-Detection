@@ -1,0 +1,39 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/divot"]
+
+[project]
+name = "divot"
+version = "0.0.1"
+description = "Cross-embryo cell tracking for light-sheet microscopy: embryo-disjoint evaluation, geometric post-processing, and division-gated linking"
+authors = [{ name = "Hoang Nhut Huynh" }]
+readme = "README.md"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "numpy",
+    "polars",
+    "scipy",
+    "tqdm",
+    "zarr>=3.0.10",
+    "geff",
+    "tracksdata @ git+https://github.com/royerlab/tracksdata@main",
+    # Official competition metric & IO — wrapped, never reimplemented (G0 rule).
+    "tracking-cellmot @ git+https://github.com/royerlab/kaggle-cell-tracking-competition@main",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff", "pot"]
+viz = ["matplotlib>=3.8"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120

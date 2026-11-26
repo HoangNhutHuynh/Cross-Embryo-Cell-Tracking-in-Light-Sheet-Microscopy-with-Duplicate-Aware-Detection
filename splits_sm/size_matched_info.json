@@ -1,0 +1,25 @@
+{
+ "seed": 0,
+ "source_fold": 1,
+ "target_fold": 0,
+ "split": 3,
+ "train": {
+  "movies": 19,
+  "nodes": 17843,
+  "target_movies": 64,
+  "target_nodes": 17843,
+  "source_movies": 115,
+  "source_nodes": 103230
+ },
+ "val": {
+  "movies": 4,
+  "nodes": 2352,
+  "target_movies": 7,
+  "target_nodes": 2354,
+  "source_movies": 13,
+  "source_nodes": 9891
+ },
+ "eval": {
+  "movies": 71
+ }
+}
