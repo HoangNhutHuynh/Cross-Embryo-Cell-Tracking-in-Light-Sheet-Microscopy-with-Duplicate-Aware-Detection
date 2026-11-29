@@ -7,6 +7,7 @@ Configurations (all at the deployed precision: fp16 autocast on CUDA):
   twobranch     TwoBranchUNet3D best.pt (nodes) + best_div.pt (division) — as evaluated
   twobranch_1ck TwoBranchUNet3D best.pt only (nodes AND division from one checkpoint)
   ensemble3     mean of the 3 seeds' twobranch best.pt + best_div.pt
+  ensemble3_1ck mean of the 3 seeds' twobranch best.pt only (Proposed + ens. in the paper)
 Per configuration: parameters (all checkpoints used), detector wall time per movie
 (mean ± std over --movies EVAL movies after one warm-up movie; CUDA-synchronised) and
 peak GPU memory. --post also times the shared post-processing (re-centring from the
@@ -69,6 +70,10 @@ def _configs(args, k: int, device) -> dict:
         divs = [_load(r(n) / "best_div.pt", device)[0] for n in names]
         cfgs["ensemble3"] = {"passes": [(EnsembleDetector(locs).eval(), EnsembleDetector(divs).eval(), 1)],
                              "models": locs + divs}
+    if "ensemble3_1ck" in args.configs:   # the paper's Proposed + ens.: 3 seeds' best.pt, division from the same checkpoint
+        names = [args.twobranch_run] + [f"{args.twobranch_run}_s{s}" for s in (1, 2)]
+        locs = [_load(r(n) / "best.pt", device)[0] for n in names]
+        cfgs["ensemble3_1ck"] = {"passes": [(EnsembleDetector(locs).eval(), None, 1)], "models": locs}
     return cfgs
 
 
@@ -91,6 +96,7 @@ def main() -> int:
     ap.add_argument("--det-run", default="g2_det")
     ap.add_argument("--twobranch-run", default="g2_2b")
     ap.add_argument("--post", action="store_true", help="also time re-centring + merging + linking")
+    ap.add_argument("--out", default=None, help="output stem, default results/BENCHMARK_fold<k>")
     ap.add_argument("--data-dir", default=None)
     args = ap.parse_args()
 
@@ -161,7 +167,7 @@ def main() -> int:
         print(f"post-processing ({c.name}, {post['nodes']} nodes): re-centre {post['refine_s']:.1f} s, "
               f"merge {post['merge_s']:.2f} s, link {post['link_s']:.1f} s")
 
-    out = Path("results") / f"BENCHMARK_fold{args.fold}"
+    out = Path(args.out) if args.out else Path("results") / f"BENCHMARK_fold{args.fold}"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.with_suffix(".json").write_text(json.dumps({"device": gpu, "fold": args.fold, "movies": [c.name for c in timed],
                                                      "rows": rows, "post": post}, indent=1))

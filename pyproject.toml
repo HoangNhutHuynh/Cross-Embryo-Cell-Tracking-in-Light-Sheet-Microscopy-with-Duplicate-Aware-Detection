@@ -11,7 +11,7 @@ packages = ["src/divot"]
 [project]
 name = "divot"
 version = "0.0.1"
-description = "Cross-embryo cell tracking for light-sheet microscopy: embryo-disjoint evaluation, geometric post-processing, and division-gated linking"
+description = "Cell tracking in unseen embryos: embryo-disjoint evaluation and division-gated linking for light-sheet microscopy"
 authors = [{ name = "Hoang Nhut Huynh" }]
 readme = "README.md"
 requires-python = ">=3.11,<3.14"

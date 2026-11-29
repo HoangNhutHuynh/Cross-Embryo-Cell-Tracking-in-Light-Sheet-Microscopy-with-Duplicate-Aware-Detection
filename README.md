@@ -1,4 +1,6 @@
-# Cross-embryo cell tracking in light-sheet microscopy
+# Cell tracking in unseen embryos
+
+Embryo-disjoint evaluation and division-gated linking for light-sheet microscopy.
 
 Author: Hoang Nhut Huynh
 
@@ -22,10 +24,13 @@ The repository contains:
   *r* = α · median same-frame nearest-neighbor distance.
 - **Division-gated Hungarian linking.** A track may split only where the division
   probability of the mother exceeds a gate tuned on validation.
-- **Operating point.** A per-movie count model sets the detection threshold by default.
-  A single absolute threshold is available as an alternative.
+- **Operating point.** One absolute detection threshold, tuned on the validation movies
+  of the training embryo, is the default. A per-movie count model that sets the threshold
+  from predicted cell counts is kept as an alternative; it fails with 19 training movies.
 - **Baselines.** B0 is the classical difference-of-Gaussians + Hungarian pipeline. B1 is
-  the benchmark's reference tracker, retrained per fold.
+  the benchmark's reference tracker, retrained per fold. DoG re-centered applies the same
+  re-centering and gated linking to classical detections. Trackastra (pretrained `ctc`
+  model) can replace the gated linker on the same nodes (`scripts/run_trackastra.py`).
 
 Figure-generation scripts for the manuscript are not part of this repository.
 
@@ -97,22 +102,37 @@ python scripts\train_detector.py --fold 0 --seed 1 --context 1 --arch twobranch 
 python scripts\train_detector.py --fold 0 --seed 2 --context 1 --arch twobranch --out runs\g2_2b_s2
 #    (repeat with --fold 1)
 
-# 3) Single checkpoint per seed + three-seed ensemble, count-model operating point
-#    (copy runs\g2_2b[_s<k>]\fold_<f>\{best.pt,config.json} to runs\g2_2b_1ck[_s<k>]\fold_<f> first)
+# 3) Detections of each single checkpoint and of the three-seed ensemble
+#    (copy runs\g2_2b[_s<k>]\fold_<f>\{best.pt,config.json} to runs\g2_2b_1ck[_s<k>]\fold_<f> first;
+#     --count-mode permovie also stores the count-model inputs, the absolute threshold is chosen in step 4)
 python scripts\eval_detector.py --fold 0 --count-mode permovie --run runs\g2_2b_1ck\fold_0
 python scripts\eval_detector.py --fold 0 --count-mode permovie --run runs\g2_2b_1ck_ens\fold_0 `
     --div-ckpt none --ensemble runs\g2_2b_1ck\fold_0 runs\g2_2b_1ck_s1\fold_0 runs\g2_2b_1ck_s2\fold_0
 
-# 4) Re-centering + relative merge + division-gated linking
+# 4) Re-centering + relative merge + division-gated linking, absolute threshold (default)
 python scripts\eval_hybrid.py --fold 0 --nodes g2 --run runs\g2_2b_1ck_ens\fold_0 --node-run runs\g2_2b_1ck_ens\fold_0 `
-    --refine --merge-mode relative --out results\hybrid_2b_1ck_ens_rel
-#    absolute-threshold operating point instead of the count model: add  --count-source abs
+    --refine --merge-mode relative --count-source abs --out results\hybrid_2b_1ck_ens_abs
+#    count-model operating point instead: drop --count-source abs and use --out results\hybrid_2b_1ck_ens_rel
+#    all seeds, folds 0-3 and the statistics in one go:  scripts\run_abs_switch.ps1
+#    DoG re-centered baseline (division probabilities from the 3-frame detector runs\g2_det):
+python scripts\train_detector.py --fold 0 --seed 0      # 3-frame single-task U-Net -> runs\g2_det (also used in the ablations)
+python scripts\refine_candidates.py --fold 0 1
+python scripts\eval_hybrid.py --fold 0 --cand-dir cache\b0_candidates_refined --out results\hybrid_refined_s
 
 # 5) Tables and paired statistics
 python scripts\collect_results.py      # -> results\RESULTS.md
 python scripts\collect_seeds.py        # -> results\SEEDS.md
-python scripts\significance.py --method hybrid_2b_1ck_ens_rel --baselines b1_host b0_classical hybrid_2b_1ck_rel
-python scripts\significance_cluster.py --method hybrid_2b_1ck_ens_rel   # overlap-aware cluster bootstrap (fold 1)
+python scripts\significance.py --method hybrid_2b_1ck_ens_abs --baselines b1_host b0_classical hybrid_refined_s hybrid_2b_1ck_abs
+python scripts\significance_cluster.py --method hybrid_2b_1ck_ens_abs --baselines b1_host b0_classical hybrid_refined_s hybrid_2b_1ck_abs
+#    overlap-aware cluster bootstrap (fold 1). One overlap group holds 23 of the 71 fold-1 movies,
+#    so its percentile intervals are skewed; report them next to the movie-level ones.
+
+# 6) Trackastra as linker on the same nodes (Trackastra needs its own environment)
+python scripts\run_trackastra.py export --fold 0 --radius-frac 0.4 --tag _r04
+<trackastra-env>\python.exe scripts\run_trackastra.py track --fold 0 --tag _r04
+python scripts\run_trackastra.py eval --fold 0 --radius-frac 0.4 --tag _r04
+python scripts\significance.py --method hybrid_2b_1ck_ens_abs --baselines trackastra_r04_greedy trackastra_r04_greedy_nodiv
+#    add --max-movies 10 for a radius scan; the paper uses 0.4 on fold 0 and 1.5 on fold 1
 ```
 
 ### Drivers
@@ -120,9 +140,10 @@ python scripts\significance_cluster.py --method hybrid_2b_1ck_ens_rel   # overla
 | Script | What it runs |
 |---|---|
 | `scripts\run_seeds.ps1 -TwoBranch` | Detector training and hybrid evaluation for several seeds |
+| `scripts\run_abs_switch.ps1` | Absolute-threshold evaluation of every seed and ensemble on folds 0–3 and the CTC data, then all paired and cluster statistics |
 | `scripts\run_ensemble.ps1` | Seed ensembles, single-checkpoint variants and the inference benchmark (`BENCHMARK_fold<k>.md`) |
 | `scripts\run_protocol_checks.ps1` | Crop overlap and cluster bootstrap, B1 replicates on folds 0–2, the random split, and the size-matched control (`-B1Epochs 9`); writes `results\PROTOCOL_CHECKS.md` |
-| `scripts\run_ctc.ps1 -Dataset DRO\|CE\|CE4` | The same pipeline on the Cell Tracking Challenge data, in a separate work folder `..\ctc_work\<Dataset>`. `CE4` is the 4× in-plane resolution control, analyzed with `scripts\compare_resolution.py` |
+| `scripts\run_ctc.ps1 -Dataset DRO\|CE\|CE4` | The same pipeline on the Cell Tracking Challenge data, in a separate work folder `..\ctc_work\<Dataset>`. `CE4` is the 4× in-plane resolution control, analyzed with `scripts\compare_resolution.py` (count model) and `scripts\ctc_abs_stats.py` (absolute threshold) |
 
 Run each `.ps1` with `powershell -ExecutionPolicy Bypass -File <script>`.
 
